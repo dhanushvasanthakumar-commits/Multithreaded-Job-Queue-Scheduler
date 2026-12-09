@@ -1,0 +1,39 @@
+name: Scheduler tests
+on: [push, pull_request]
+jobs:
+  worker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y libpq-dev
+      - run: cmake -S worker -B build && cmake --build build -j2 && ctest --test-dir build --output-on-failure
+  javascript:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install && npm test
+        working-directory: api
+      - run: npm install && npm run build
+        working-directory: frontend
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: docker compose up -d --build
+      - run: |
+          for i in $(seq 1 60); do
+            if curl -fsS http://localhost:8080/api/health; then exit 0; fi
+            sleep 2
+          done
+          exit 1
+      - run: node scripts/smoke-test.mjs
+      - if: failure()
+        run: docker compose logs
+      - if: always()
+        run: docker compose down -v
